@@ -146,7 +146,7 @@ const sky=card.querySelector('.sky'),viewCount=views.length*8,depthBits=atob(vis
 const sheets=new Map();
 let view=0,yaw=0,sn=0,cs=1,skyWidth,pan=0,zoom=1,lift=0;
 
-// Only keep the current eight angles and the next two sheets decoded.
+// Keep the displayed sheet while the upcoming angles decode.
 function prepare(sheet){
   for(let i=sheet;i<Math.min(views.length,sheet+3);i++){
     if(sheets.has(i))continue;
@@ -154,23 +154,30 @@ function prepare(sheet){
     img.src=views[i];sheets.set(i,img);
     if(img.decode)img.decode().catch(()=>{});
   }
-  for(const i of sheets.keys())if(i<sheet||i>sheet+2)sheets.delete(i);
+  for(const i of sheets.keys())if(i!==(view>>3)&&(i<sheet||i>sheet+2))sheets.delete(i);
 }
 function follow(p){
   // Ease at the two ends, keeping a steady pace through the side and rear views.
   const edge=.20,q=Math.min(p,1-p);
   const travel=(q<edge?q*q/(2*edge):q-edge/2)/(1-edge);
   const nextPan=p<=.5?travel:1-travel;
-  const next=Math.round(viewCount*nextPan)%viewCount;
+  let next=Math.round(viewCount*nextPan)%viewCount;
   if(nextPan!==pan){
     pan=nextPan;
     sky.style.transform='translate3d('+((pan-1)*skyWidth)+'px,0,0)';
   }
   if(next===view)return;
   const sheet=next>>3;
+  // A slow frame may skip past the preload window. Use the closest ready angle.
+  if(next&&(!sheets.has(sheet)||!sheets.get(sheet).naturalWidth)){
+    next=view;
+    for(const [i,img] of sheets)if(i<sheet&&img.naturalWidth)next=Math.max(next,i*8+7);
+  }
+  const changed=next!==view;
+  view=next;
   prepare(sheet);
-  if(next&&!sheets.get(sheet).naturalWidth)return;
-  view=next;yaw=2*pi*view/viewCount;sn=Math.sin(yaw);cs=Math.cos(yaw);
+  if(!changed)return;
+  yaw=2*pi*view/viewCount;sn=Math.sin(yaw);cs=Math.cos(yaw);
   zoom=1-.104*(1-((1+cs)/2)**3);
   lift=1230*(1-zoom)-22*sn;
   backdrop();
